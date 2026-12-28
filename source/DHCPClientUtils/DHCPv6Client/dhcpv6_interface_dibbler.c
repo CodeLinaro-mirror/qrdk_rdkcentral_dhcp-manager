@@ -124,6 +124,82 @@ static int copy_file (char * src, char * dst)
 
 }
 
+/*H008*/
+static const char *skip_ws(const char *p)
+{
+    while (*p == ' ' || *p == '\t' || *p == '\n')
+    {
+        p++;
+    }
+    return p;
+}
+
+/*H008*/
+static int is_valid_ia_pd_value(const char *value)
+{
+    const char *p;
+    int seen_t1 = 0, seen_t2 = 0;
+
+    if (value == NULL)
+    {
+        return 1;
+    }
+
+    p = skip_ws(value);
+    if (*p == '\0')
+    {
+        return 1;
+    }
+
+    if (*p >= '0' && *p <= '9')
+    {
+        size_t n = 0;
+        while (*p >= '0' && *p <= '9')
+        {
+            p++;
+            if (++n > 10) return 0;
+        }
+        p = skip_ws(p);
+        if (*p == '\0')
+        {
+            return 1;
+        }
+    }
+
+    if (*p++ != '{')
+    {
+        return 0;
+    }
+
+    for (;;)
+    {
+        p = skip_ws(p);
+        if (*p == '}')
+        {
+            return *skip_ws(p + 1) == '\0';
+        }
+
+        if (p[0] == 't' && (p[1] == '1' || p[1] == '2'))
+        {
+            int *seen = (p[1] == '1') ? &seen_t1 : &seen_t2;
+            size_t n = 0;
+            if (*seen) return 0;
+            *seen = 1;
+            p = skip_ws(p + 2);
+            while (*p >= '0' && *p <= '9')
+            {
+                p++;
+                if (++n > 10) return 0;
+            }
+            if (n == 0) return 0;
+        }
+        else
+        {
+            return 0;
+        }
+    }
+}
+
 /**
  * @brief Adds all request option list configurations to the DHCP configuration file.
  *
@@ -160,6 +236,11 @@ static int dibbler_get_req_options(FILE * fout,  dhcp_opt_list * req_opt_list)
         {
             case DHCPV6_OPT_5:
             case DHCPV6_OPT_3:
+                if (!is_valid_ia_pd_value(opt_list->dhcp_opt_val)) /*H008*/
+                {
+                    DHCPMGR_LOG_WARNING("%s %d: Invalid value for DHCPv6 option %d; skipping.\n", __FUNCTION__, __LINE__, opt_list->dhcp_opt);
+                    break;
+                }
                 snprintf(args, sizeof(args), "\n\tia %s \n", (opt_list->dhcp_opt_val == NULL) ? "" : opt_list->dhcp_opt_val);
                 fputs(args, fout);
                 break;
@@ -170,6 +251,11 @@ static int dibbler_get_req_options(FILE * fout,  dhcp_opt_list * req_opt_list)
                 break;
 
             case DHCPV6_OPT_25:
+                if (!is_valid_ia_pd_value(opt_list->dhcp_opt_val)) /*H008*/
+                {
+                    DHCPMGR_LOG_WARNING("%s %d: Invalid value for DHCPv6 option %d; skipping.\n", __FUNCTION__, __LINE__, opt_list->dhcp_opt);
+                    break;
+                }
                 snprintf(args, sizeof(args), "\n\tpd %s \n", (opt_list->dhcp_opt_val == NULL) ? "" : opt_list->dhcp_opt_val);
                 fputs(args, fout);
                 break;
@@ -203,6 +289,33 @@ static int dibbler_get_req_options(FILE * fout,  dhcp_opt_list * req_opt_list)
 
     return 0;
 
+}
+
+/*H008*/
+static int is_valid_hex_value(const char *value)
+{
+    size_t digit_count = 0;
+
+    if (value == NULL)
+    {
+        return 0;
+    }
+
+    while (*value != '\0')
+    {
+        char digit = *value++;
+
+        if (!((digit >= '0' && digit <= '9') ||
+              (digit >= 'a' && digit <= 'f') ||
+              (digit >= 'A' && digit <= 'F')))
+        {
+            return 0;
+        }
+
+        digit_count++;
+    }
+
+    return (digit_count % 2) == 0;
 }
 
 /**
@@ -241,11 +354,21 @@ static int dibbler_get_send_options(FILE * fout,  dhcp_opt_list * send_opt_list)
         {
             case DHCPV6_OPT_5:
             case DHCPV6_OPT_3:
+                if (!is_valid_ia_pd_value(opt_list->dhcp_opt_val)) /*H008*/
+                {
+                    DHCPMGR_LOG_WARNING("%s %d: Invalid value for DHCPv6 option %d; skipping.\n", __FUNCTION__, __LINE__, opt_list->dhcp_opt);
+                    break;
+                }
                 snprintf(args, sizeof(args), "\n\tia %s \n", (opt_list->dhcp_opt_val == NULL) ? "" : opt_list->dhcp_opt_val);
                 fputs(args, fout);
                 break;
         
             case DHCPV6_OPT_25:
+                if (!is_valid_ia_pd_value(opt_list->dhcp_opt_val)) /*H008*/
+                {
+                    DHCPMGR_LOG_WARNING("%s %d: Invalid value for DHCPv6 option %d; skipping.\n", __FUNCTION__, __LINE__, opt_list->dhcp_opt);
+                    break;
+                }
                 snprintf(args, sizeof(args), "\n\tpd %s \n", (opt_list->dhcp_opt_val == NULL) ? "" : opt_list->dhcp_opt_val);
                 fputs(args, fout);
                 break;
@@ -261,8 +384,15 @@ static int dibbler_get_send_options(FILE * fout,  dhcp_opt_list * send_opt_list)
             default:
                 if (opt_list->dhcp_opt_val != NULL) /* Generic Dibbler option format */
                 {
-                    snprintf(args, sizeof(args), "\n\toption 00%d hex 0x%s\n", opt_list->dhcp_opt, opt_list->dhcp_opt_val);
-                    fputs(args, fout);
+                    if (is_valid_hex_value(opt_list->dhcp_opt_val)) /*H008*/
+                    {
+                        snprintf(args, sizeof(args), "\n\toption 00%d hex 0x%s\n", opt_list->dhcp_opt, opt_list->dhcp_opt_val);
+                        fputs(args, fout);
+                    }
+                    else
+                    {
+                        DHCPMGR_LOG_WARNING("%s %d: Invalid hex value for DHCPv6 option %d; skipping.\n", __FUNCTION__, __LINE__, opt_list->dhcp_opt);
+                    }
                 }
                 break;
         }
