@@ -18,6 +18,7 @@
 */
 
 #include "dhcpv6_interface.h"
+#include <arpa/inet.h>
 #include <stdio.h>
 #include <time.h>
 #include <telemetry_busmessage_sender.h>
@@ -135,7 +136,49 @@ static const char *skip_ws(const char *p)
 }
 
 /*H008*/
-static int is_valid_ia_pd_value(const char *value)
+static int is_valid_ipv6_hint(const char **value, int is_prefix)
+{
+    const char *start = *value, *end = *value, *slash;
+    char address[INET6_ADDRSTRLEN];
+    struct in6_addr parsed_address;
+    size_t address_len;
+    int prefix_bits = 0;
+
+    while (*end != '\0' && *end != ' ' && *end != '\t' && *end != '\n' && *end != '}')
+        end++;
+
+    slash = memchr(start, '/', end - start);
+    if (is_prefix)
+    {
+        if (slash == NULL || slash == start || slash + 1 == end)
+            return 0;
+
+        for (const char *bit = slash + 1; bit < end; bit++)
+        {
+            if (*bit < '0' || *bit > '9')
+                return 0;
+            prefix_bits = prefix_bits * 10 + (*bit - '0');
+            if (prefix_bits > 128)
+                return 0;
+        }
+    }
+    else
+    {
+        if (slash != NULL)
+            return 0;
+    }
+
+    address_len = (is_prefix ? slash : end) - start;
+    if (address_len == 0 || address_len >= sizeof(address))
+        return 0;
+    memcpy(address, start, address_len);
+    address[address_len] = '\0';
+    *value = end;
+    return inet_pton(AF_INET6, address, &parsed_address) == 1;
+}
+
+/*H008*/
+static int is_valid_ia_pd_value(const char *value, int option)
 {
     const char *p;
     int seen_t1 = 0, seen_t2 = 0;
@@ -195,7 +238,30 @@ static int is_valid_ia_pd_value(const char *value)
         }
         else
         {
-            return 0;
+            int is_prefix;
+            if ((option == DHCPV6_OPT_3 || option == DHCPV6_OPT_5) &&
+                strncmp(p, "address", 7) == 0 &&
+                (p[7] == ' ' || p[7] == '\t' || p[7] == '\n'))
+            {
+                is_prefix = 0;
+                p = skip_ws(p + 7);
+            }
+            else if (option == DHCPV6_OPT_25 &&
+                     strncmp(p, "prefix", 6) == 0 &&
+                     (p[6] == ' ' || p[6] == '\t' || p[6] == '\n'))
+            {
+                is_prefix = 1;
+                p = skip_ws(p + 6);
+            }
+            else
+            {
+                return 0;
+            }
+
+            if (!is_valid_ipv6_hint(&p, is_prefix))
+            {
+                return 0;
+            }
         }
     }
 }
@@ -236,7 +302,7 @@ static int dibbler_get_req_options(FILE * fout,  dhcp_opt_list * req_opt_list)
         {
             case DHCPV6_OPT_5:
             case DHCPV6_OPT_3:
-                if (!is_valid_ia_pd_value(opt_list->dhcp_opt_val)) /*H008*/
+                if (!is_valid_ia_pd_value(opt_list->dhcp_opt_val, opt_list->dhcp_opt)) /*H008*/
                 {
                     DHCPMGR_LOG_WARNING("%s %d: Invalid value for DHCPv6 option %d; skipping.\n", __FUNCTION__, __LINE__, opt_list->dhcp_opt);
                     break;
@@ -251,7 +317,7 @@ static int dibbler_get_req_options(FILE * fout,  dhcp_opt_list * req_opt_list)
                 break;
 
             case DHCPV6_OPT_25:
-                if (!is_valid_ia_pd_value(opt_list->dhcp_opt_val)) /*H008*/
+                if (!is_valid_ia_pd_value(opt_list->dhcp_opt_val, opt_list->dhcp_opt)) /*H008*/
                 {
                     DHCPMGR_LOG_WARNING("%s %d: Invalid value for DHCPv6 option %d; skipping.\n", __FUNCTION__, __LINE__, opt_list->dhcp_opt);
                     break;
@@ -354,7 +420,7 @@ static int dibbler_get_send_options(FILE * fout,  dhcp_opt_list * send_opt_list)
         {
             case DHCPV6_OPT_5:
             case DHCPV6_OPT_3:
-                if (!is_valid_ia_pd_value(opt_list->dhcp_opt_val)) /*H008*/
+                if (!is_valid_ia_pd_value(opt_list->dhcp_opt_val, opt_list->dhcp_opt)) /*H008*/
                 {
                     DHCPMGR_LOG_WARNING("%s %d: Invalid value for DHCPv6 option %d; skipping.\n", __FUNCTION__, __LINE__, opt_list->dhcp_opt);
                     break;
@@ -364,7 +430,7 @@ static int dibbler_get_send_options(FILE * fout,  dhcp_opt_list * send_opt_list)
                 break;
         
             case DHCPV6_OPT_25:
-                if (!is_valid_ia_pd_value(opt_list->dhcp_opt_val)) /*H008*/
+                if (!is_valid_ia_pd_value(opt_list->dhcp_opt_val, opt_list->dhcp_opt)) /*H008*/
                 {
                     DHCPMGR_LOG_WARNING("%s %d: Invalid value for DHCPv6 option %d; skipping.\n", __FUNCTION__, __LINE__, opt_list->dhcp_opt);
                     break;
