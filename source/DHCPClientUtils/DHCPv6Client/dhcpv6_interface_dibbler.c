@@ -136,6 +136,13 @@ static const char *skip_ws(const char *p)
 }
 
 /*H008*/
+static int is_keyword(const char *p, const char *kw, size_t len)
+{
+    return strncmp(p, kw, len) == 0 &&
+           (p[len] == ' ' || p[len] == '\t' || p[len] == '\n' || p[len] == '}');
+}
+
+/*H008*/
 static int is_valid_ipv6_hint(const char **value, int is_prefix)
 {
     const char *start = *value, *end = *value, *slash;
@@ -240,15 +247,19 @@ static int is_valid_ia_pd_value(const char *value, int option)
         {
             int is_prefix;
             if ((option == DHCPV6_OPT_3 || option == DHCPV6_OPT_5) &&
-                strncmp(p, "address", 7) == 0 &&
-                (p[7] == ' ' || p[7] == '\t' || p[7] == '\n'))
+                is_keyword(p, "address", 7))
             {
                 is_prefix = 0;
                 p = skip_ws(p + 7);
+                
+                if (*p == '}' ||
+                    (p[0] == 't' && (p[1] == '1' || p[1] == '2')) ||
+                    is_keyword(p, "address", 7))
+                {
+                    continue;
+                }
             }
-            else if (option == DHCPV6_OPT_25 &&
-                     strncmp(p, "prefix", 6) == 0 &&
-                     (p[6] == ' ' || p[6] == '\t' || p[6] == '\n'))
+            else if (option == DHCPV6_OPT_25 && is_keyword(p, "prefix", 6))
             {
                 is_prefix = 1;
                 p = skip_ws(p + 6);
