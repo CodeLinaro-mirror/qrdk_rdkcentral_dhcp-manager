@@ -492,8 +492,9 @@ static int set_mta_config(const char *OptionValue, char *version)
 
             int subop_code = (int)strtol(subop, NULL, 16);
             len = (int)strtol(buff, NULL, 16);
-            if (len < 0 || (size_t)len > (sizeof(buff) - 1) / 2 ||
-                (size_t)len * 2 > remaining)
+            if (len < 0 || (size_t)len * 2 > remaining ||
+                ((subop_code == 1 || subop_code == 2) &&
+                 (size_t)len > (sizeof(buff) - 1) / 2))
             {
                 DHCPMGR_LOG_ERROR("%s %d: Invalid DHCPv4 Option 122 sub-option length %d with %zu bytes remaining.\n",
                                   __FUNCTION__, __LINE__, len, remaining);
@@ -501,9 +502,12 @@ static int set_mta_config(const char *OptionValue, char *version)
                 return -1;
             }
 
-            // Get value of the suboption
             memset(buff, 0, sizeof(buff));
-            memcpy(buff, opt122, len * 2);
+            if (subop_code == 1 || subop_code == 2)
+            {
+                memcpy(buff, opt122, len * 2);
+            }
+
             opt122 += len * 2;
             remaining -= (size_t)len * 2;
 
